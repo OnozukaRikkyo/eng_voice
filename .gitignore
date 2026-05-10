@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.idea/
+*.mp3
+*.mp4
+*.m4a
+eng_mp3/
+eng_split/
+eng_text/
+regen_mp3/
+regen_text/
+m4a/

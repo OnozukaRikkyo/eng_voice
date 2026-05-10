@@ -5,7 +5,7 @@ import sys
 scripts = [
     "convert_m4a_to_mp3.py",
     "eng_mp3_to_text.py",
-    "dialogue_to_news.py"
+    # "dialogue_to_news.py"
     "split_eng_text.py",
 ]
 

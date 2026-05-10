@@ -1,9 +1,10 @@
-import math
+import json
 import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 from google import genai
+from google.genai import types
 
 load_dotenv()
 
@@ -13,46 +14,80 @@ input_dir = Path("eng_text")
 output_dir = Path("eng_split")
 output_dir.mkdir(exist_ok=True)
 
-MAX_CHARS = 5000
+MAX_CHARS = 4000
 
 for txt_file in input_dir.glob("*.txt"):
     print(f"Processing: {txt_file.name}")
 
     text = txt_file.read_text(encoding="utf-8")
+    print(f"  Total chars (raw input): {len(text)}")
 
-    total_chars = len(text)
-    num_parts = math.ceil(total_chars / MAX_CHARS) + 2
-    print(f"  Total chars: {total_chars}, Split into: {num_parts} parts")
+    system_prompt = f"""
+You are given a long transcript of a two-person dialogue in podcast format,
+where two speakers discuss and analyze a news topic together.
 
-    prompt = (
-        """
-"The following text is a transcript of a two-person dialogue in podcast format, where two speakers discuss and analyze a news topic together. Your task is to rewrite this content as a clear, engaging news explanation delivered by a single narrator for use as a video narration script read by an AI voice synthesis system.
+Your job is to:
 
-Requirements:
-- Write in first-person singular or neutral third-person narrator voice (not a dialogue)
-- Preserve all key facts, arguments, and analytical insights from the original
-- Eliminate conversational filler words (e.g., 'uh', 'you know', 'right', 'exactly', 'yeah')
-- Remove back-and-forth exchanges and merge the content into a coherent, flowing monologue
-- Maintain the logical structure and depth of analysis from the original
-- Write in a clear, informative tone suitable for a news or documentary narration
-- Do not add any new information or opinions not present in the original
-- Begin with the most compelling conclusion or striking insight from the story, using an attention-grabbing opening line that immediately hooks the audience and draws interest in international news
-- Include all information present in the original input without omission
-- Keep sentences concise and easy to understand — avoid redundancy and repetition of the same content or ideas
-- Write in a persuasive, conversational storytelling style that speaks directly to the audience
-- Match the tone and energy of a popular news website aimed at younger audiences — punchy, accessible, and engaging
-- Output the rewritten narration text only, without any additional commentary or headings"
-        """
+1. Rewrite the content as a clear, engaging news explanation delivered by a single narrator
+   for use as a video narration script read by an AI voice synthesis system.
+2. Organize the rewritten narration into multiple paragraphs (segments).
+3. Each paragraph (segment) MUST satisfy ALL of the following:
+   - It is a coherent unit of meaning (do NOT cut sentences in the middle).
+   - It is at most {MAX_CHARS} characters long (including spaces).
+   - Together, all segments cover ALL information and analysis from the original transcript
+     without omissions or additions.
+
+Rewriting requirements:
+- Narration voice: first-person singular OR neutral third-person narrator, not a dialogue.
+- Preserve all key facts, arguments, and analytical insights from the original.
+- Remove conversational fillers ("uh", "you know", "right", "exactly", "yeah", etc.).
+- Merge back-and-forth exchanges into a single, coherent monologue.
+- Maintain the logical structure and depth of analysis from the original.
+- Tone: clear, informative, suitable for news / documentary narration.
+- Do NOT add new information or opinions not in the original.
+- Start with the most compelling conclusion or striking insight from the story,
+  with an attention-grabbing opening line that hooks an audience interested in international news.
+- Include all information from the original input without omission.
+- Keep sentences concise and easy to understand; avoid redundancy.
+- Style: persuasive, conversational storytelling that speaks directly to the audience.
+- Energy: similar to a popular news website for younger audiences — punchy, accessible, engaging.
+
+Output format:
+- Return a JSON array.
+- Each element is an object with the following fields:
+  - "index": integer, starting from 1, in the order the narration should be read.
+  - "text": string, containing exactly one paragraph/segment of the narration.
+- The combined "text" fields across all elements must reconstruct the full narration.
+"""
+
+    config = types.GenerateContentConfig(
+        response_mime_type="application/json",
+        response_schema={
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "required": ["index", "text"],
+                "properties": {
+                    "index": {"type": "INTEGER"},
+                    "text": {"type": "STRING"},
+                },
+            },
+        },
     )
 
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=[prompt + text],
+        model="gemini-3.1-pro-preview",
+        contents=[system_prompt + "\n\n" + text],
+        config=config,
     )
 
-    parts = [p.strip() for p in response.text.split("---SPLIT---") if p.strip()]
+    raw = response.text or ""
+    paragraphs = sorted(json.loads(raw), key=lambda x: x["index"])
 
-    for i, part in enumerate(parts, start=1):
-        output_path = output_dir / f"{txt_file.stem}_part{i:02d}.txt"
-        output_path.write_text(part, encoding="utf-8")
-        print(f"  -> {output_path} ({len(part)} chars)")
+    for p in paragraphs:
+        idx = p["index"]
+        part_text = p["text"].strip()
+        print(f"  part {idx:02d}: {len(part_text)} chars")
+        output_path = output_dir / f"{txt_file.stem}_part{idx:02d}.txt"
+        output_path.write_text(part_text, encoding="utf-8")
+        print(f"    -> {output_path}")
