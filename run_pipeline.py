@@ -7,6 +7,8 @@ scripts = [
     "eng_mp3_to_text.py",
     # "dialogue_to_news.py"
     "split_eng_text.py",
+    "minimax_tts.py",
+    "concat_split_voice.py",
 ]
 
 for script in scripts:
